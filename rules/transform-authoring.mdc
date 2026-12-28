@@ -1,0 +1,137 @@
+---
+description: Conventions for authoring new ETL transforms, utils, and tests in agora-data-tools
+globs: src/agoradatatools/etl/transform/**,tests/transform/**,src/agoradatatools/etl/utils.py,tests/test_utils.py,src/agoradatatools/etl/validate.py,src/agoradatatools/etl/validation_utils.py,src/agoradatatools/etl/input_specs/**,tests/test_validate.py,tests/test_validation_utils.py,tests/input_specs/**
+alwaysApply: false
+---
+
+# Transform Authoring
+
+Before writing or modifying a transform, **read existing code first** — do not invent patterns in isolation.
+
+## 1. Understand the data before coding
+
+- Always thoroughly examine and understand the input data provided by the user or in the Jira ticket.
+- Download the input data from Synapse using the Python Synapse client. Do not assume the data in the `staging/` directory is up to date.
+- Thoroughly examine and understand the expected output data structure whenever it is provided.
+- Inspecting files is for writing correct code. It is not permission to invent facts about the assay, the biology, or what the columns "mean."
+- If the ticket (description and comments) does not state something, do not treat a filename, a column name, a value distribution, or a parallel transform as the spec. Ask the user. Do not put the inference in a comment while you wait.
+
+## 2. Research existing transforms
+
+Scan **all** modules in `src/agoradatatools/etl/transform/` (and `model_ad_transform_utils.py`, `model_ad_expression_utils.py` when relevant). Match:
+
+- Module layout: `transform_<name>(datasets, ...)`, docstring, typing
+- Utils imports from `agoradatatools.etl.utils` (e.g. `nest_fields`, `normalize_zero`, `calculate_distribution`)
+- Registration in `transform/__init__.py` (`__all__`)
+
+Many existing transforms still open with `REQUIRED_INPUT` + `check_required_datasets_and_columns`. That is the pre-AG-2229 pattern and is being removed; do not copy it into new transforms.
+
+## 3. Input validation (required) — one file per input in `etl/input_specs/`
+
+Per-file input validation is a pipeline stage, not transform code. `process_dataset` calls `validate.validate_inputs` on every extracted file **before** the dataset's `column_rename` and before the transform runs. The contract lives once, in `src/agoradatatools/etl/input_specs/<key>.py`. `<key>` is the file's `name` in the config YAML, or the file's `schema` when several files share one spec (e.g. `rna_de_file`). Each module defines one module-level `SPEC = InputSpec(...)`. `validate.py` discovers the modules in that package automatically; there is no registration list to edit.
+
+For every input file a new transform reads:
+
+- If a spec already exists for that file name or schema, add any columns or rules the new transform needs to its `SPEC`. Specs are the **union** of every consumer's requirements; do not weaken an existing entry.
+- If it does not, create it with an `InputSpec` (imported from `etl/validation_utils.py`) holding `required_columns`, `column_rules` (see section 4), and `checks` (whole-frame callables such as `validate_one_to_one_mapping` that cannot be expressed per column). Copy the layout of an existing module such as `genotype_label_map.py`. Many-of-a-kind files (the `*_de`, `*_ne`, and proteomics files) set `schema:` on the YAML anchor and share one module named for that schema.
+- Write the spec against the column names produced by `standardize_column_names`, **before** any `column_rename` in the config. Download the file and confirm the names; do not copy them from a transform that reads the file post-rename.
+- Add pass and fail cases for the entry in `tests/input_specs/test_<key>_spec.py`. Registry-wide invariants live in `tests/test_validate.py`.
+
+Do **not** define a module-level `REQUIRED_INPUT` or call `check_required_datasets_and_columns` / `check_column_rules` inside the transform for those files.
+
+Validation helpers (`ColumnRule` subclasses, `check_*`, `validate_*`) live in `src/agoradatatools/etl/validation_utils.py`, with tests in `tests/test_validation_utils.py`. Import them from there; the re-exports still in `etl/utils.py` exist only so unmigrated transforms keep working.
+
+What stays in the transform: checks that need more than one frame (`validate_references_exist` between two files), that depend on config values passed to the transform (`model_map`, `file_metadata`), or that run on an intermediate frame produced mid-transform. Those are not per-file and have no place in the registry.
+
+## 4. Column content rules (when applicable)
+
+Evaluate whether a `ColumnRule` fits — read `ColumnRule` and its subclasses in `etl/validation_utils.py`:
+
+- `NotEmptyRule`, `MatchesRegexRule`, `ContainsSubstringRule`, `OneOfRule`, `NumericRule`, `NonNegativeRule`, `UniqueRule`
+
+Use them for per-value constraints (non-empty IDs, allowed enums, regex patterns) instead of ad-hoc loops. They go in the file's `SPEC.column_rules` in `etl/input_specs/<file_name>.py`, not in the transform.
+
+## 5. Reuse utils; extend utils when shared
+
+Before adding logic, search `src/agoradatatools/etl/utils.py` for existing helpers.
+
+- **Transform-only helpers** → private functions in the transform module, or a `*_utils.py` sibling if several transforms share them
+- **Reusable across transforms** → add to `utils.py` with tests in `tests/test_utils.py`
+
+Always look for opportunities to reuse existing functions or functionality. Do not reimplement logic that already exists.
+
+- If you will use a function that currently lives in another transform, **move it to `src/agoradatatools/etl/utils.py`** so it becomes shared, and **move its associated tests** to `tests/test_utils.py`. Update all imports accordingly.
+- If reuse is possible but would require some refactoring, **identify this and ask the user** whether the refactor is desirable before proceeding — do not silently reimplement or skip it.
+- The desired future state of this repo is one where transforms share as much functionality as possible. Even when a refactor feels like too much effort for the task at hand, it may still be desired. **Whenever you identify a functionality-sharing opportunity, always surface it to the user**, even if you do not act on it.
+
+### Record types and output shape
+
+No type checker runs in this repo, so a `TypedDict` is documentation, not enforcement. Use it sparingly:
+
+- Name a shape with `TypedDict` only when Python **builds it by hand and reads it by key in two or more places** (e.g. `AgeEntry`, `ModelLink` in `model_ad_expression_utils.py`). Define it next to the function that constructs it; there is no shared `types.py`.
+- **Never annotate `to_dict(orient=...)` output as a `TypedDict`.** Types are erased at that boundary. Transform return types stay `pd.DataFrame` or `list[dict[str, Any]]`.
+- **The GX suite is the output-shape contract.** When a transform's top-level keys are fixed, keep them in a module-level `OUTPUT_COLUMNS` constant and select the output through it, so the suite's `expect_table_columns_to_match_set` has one list in code to be checked against.
+
+## 6. Document decisions in the code — never inferred data facts
+
+Keep a durable record of **confirmed** decisions in the code, not just in chat. That means ticket text, meeting decisions the user has confirmed, and code or pipeline constraints. It does **not** mean recording what you inferred about the data.
+
+Comments and docstrings may state:
+
+- A design choice that is already on the ticket or that the user confirmed (including in this conversation).
+- A code or pipeline constraint the next reader cannot see from the line itself (extract lowercases headers and turns hyphens into underscores; json.dumps keeps the sign of -0.0; the join key is cast to string so it matches metadata).
+
+Comments and docstrings must not state:
+
+- What the assay is, how the values were processed, or what the biologists meant, unless the ticket already says it.
+- Facts inferred from filenames, column names, or looking at the numbers (a file named Batch_regressed does not mean you may write "the abundances are batch-regressed and centred on zero").
+- Parallel-transform folklore ("unlike the RNA transform, this dataset…") presented as a property of this data.
+- Production anecdotes used as domain knowledge ("the files still say Srp54", "no current accession hits this").
+
+If a guard is needed (signed-zero mask, skip empty/na symbols, filter to ENSMUSG), keep the code. Comment only the code reason. Do not add a sentence about why the source data "tends" to look that way.
+
+If you learned something from the files that is not on the ticket, ask the user before you treat it as a decision or write it down. Vague later approval does not cover a new data claim. Until they confirm it, it is not a comment.
+
+Follow `.cursor/rules/coding-style.mdc`: no back ticks in comments or docstrings, and do not narrate what the code does — document intent, constraints, and confirmed decisions the code itself cannot convey.
+
+## 7. Tests (required)
+
+Read **all** `tests/transform/test_*.py` files for style, then add `tests/transform/test_<transform>.py`.
+
+Each transform test file should include:
+
+- **Pass cases**: parametrized inputs with expected outputs (JSON/CSV/feather fixtures under `tests/test_assets/<transform>/`)
+- **Fail cases**: invalid data types and transform-specific errors. Missing-dataset and missing-column cases belong in `tests/test_validate.py` against the file's `InputSpec`, not here.
+- **`pd.testing.assert_frame_equal`** (or equivalent) against golden outputs where practical
+
+New or changed **utils** functions must have coverage in `tests/test_utils.py`; new or changed **validation utils** (rule classes, `check_*`, `validate_*`) in `tests/test_validation_utils.py`; new or changed `input_specs` modules in `tests/input_specs/test_<name>_spec.py`.
+
+Run tests for the transform and any new utils before considering the work done.
+
+## 8. End-to-end test with `adt` (required)
+
+After unit tests pass, run the transform through the real pipeline. **`adt` is the installed CLI for this Python package** — follow `.cursor/rules/python-env.mdc` so it runs in the project virtualenv (e.g. `conda run -n <env_name> adt ...` or activate the env first).
+
+Use the **dataset name** from the config YAML (the key under `datasets:`, e.g. `nominated_drugs`), not the Python function name:
+
+```bash
+adt process configs/agora_preprod.yaml --dataset <dataset_name>
+```
+
+Use the config file where the transform is registered (`configs/agora_preprod.yaml`, `configs/model_ad_preprod.yaml`, etc.). Confirm the run completes without errors before considering the transform done.
+
+## 9. Checklist
+
+- [ ] Understood input data (downloaded fresh from Synapse, not assumed from `staging/`) and expected output structure; asked for clarification where needed
+- [ ] Studied existing transforms for style and utils usage
+- [ ] Every input file has `etl/input_specs/<file_name>.py` (new module, or existing `SPEC` extended) written in pre-`column_rename` column names; no `REQUIRED_INPUT` in the transform
+- [ ] Considered `ColumnRule` subclasses for the spec's `column_rules`
+- [ ] Only cross-file, config-dependent, and mid-transform checks remain in the transform body
+- [ ] Reused utils; new shared logic lives in `utils.py`
+- [ ] Moved any function (and its tests) borrowed from another transform into `utils.py` / `tests/test_utils.py`
+- [ ] Surfaced functionality-sharing opportunities to the user; asked before any reuse-driven refactor
+- [ ] Recorded only ticket/meeting decisions and code or pipeline constraints as comments; no inferred data facts
+- [ ] Exported from `transform/__init__.py`
+- [ ] Fixed output keys live in a module-level `OUTPUT_COLUMNS` constant
+- [ ] Thorough tests + fixtures; utils tests updated if needed; `tests/input_specs/test_<name>_spec.py` covers any new or changed `input_specs` module
+- [ ] `adt configs/<config>.yaml --dataset <dataset_name>` succeeds (correct Python env per `python-env.mdc`)

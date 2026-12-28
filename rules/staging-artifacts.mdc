@@ -1,0 +1,27 @@
+---
+description: Where to save created artifacts that are not meant to be committed
+alwaysApply: true
+---
+
+# Staging Artifacts
+
+## Default location
+
+Any artifact you create that is not meant to be committed and pushed to git goes in `staging/personal_docs/`. This includes:
+
+- Notes, plans, summaries, review drafts, comment replies, and daily todos
+- Design or analysis docs written for the user rather than for the repo
+- Scratch scripts, one-off query outputs, and debugging files
+- Generated reports, HTML/PDF exports, and other scratch outputs
+
+Create the directory if it does not exist. `staging/*` is gitignored, so files there are not committed.
+
+## Exceptions
+
+- If the user names a different location, use that location.
+- If the artifact is meant to be committed (code, tests, repo docs, configs, schemas), put it where the repo's conventions place it, not in staging.
+- Do not move or delete existing files in `staging/` unless the user asks.
+
+## Naming
+
+Use descriptive file names, for example `PR_453_feedback_plan.md` or `AG-2229_review_notes.md`.

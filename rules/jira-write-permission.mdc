@@ -1,0 +1,31 @@
+---
+description: Require explicit user permission before any Jira write or update
+alwaysApply: true
+---
+
+# Jira: Read Freely, Write Only With Permission
+
+## Default
+
+- **Read** from Jira (search, view issues, browse boards, read comments) without asking.
+- **Never write** to Jira without the user's **explicit permission** for that specific action.
+
+## Requires permission (ask first)
+
+Do not perform these until the user clearly approves:
+
+- Creating issues, epics, sub-tasks, or any new ticket
+- Updating existing tickets (fields, description, summary, labels, components, etc.)
+- Changing status (transition workflow)
+- Adding or editing comments
+- Assigning or reassigning
+- Linking issues, adding attachments, or deleting anything
+- Any other create, update, or delete via Jira UI, API, MCP (Atlassian), or Jira-related skills
+
+## How to ask
+
+Before a write, state what you intend to do (ticket key or summary, action, and key details) and wait for approval. If the user says "go ahead" or "yes" for that action, proceed. Vague approval does not cover unrelated writes later in the conversation.
+
+## If unsure
+
+Treat ambiguous cases as writes and ask. When triaging or suggesting tickets, propose the change in chat; do not create or update Jira until approved.

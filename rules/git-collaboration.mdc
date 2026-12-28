@@ -1,0 +1,43 @@
+---
+description: Require explicit permission for git commits and pushes; user reviews before any remote change
+alwaysApply: true
+---
+
+# Git: Commits, Pushes, and PRs
+
+## Permission required
+
+- **Never create a commit** (including a merge commit) unless the user has explicitly asked you to commit, after they have seen the change.
+- **Never change a remote** unless the user has reviewed the local work and then explicitly approved that remote action.
+- Remote changes include `git push`, `git push -u`, force push, creating or updating a pull request, changing a PR title, body, base, or draft state, and any other write to GitHub.
+- Finish the local edits, show the diff, and stop. Do this even when the task, a plan, or an earlier message mentioned committing, merging, pushing, or opening a PR.
+
+## What is not permission
+
+These do **not** authorize a commit, a merge, a push, or any other remote write:
+
+- "do the work", "implement the plan", "finish the branch", "make the PR ready", or similar
+- A plan, todo, or earlier turn that describes a commit, merge, or push
+- A question such as "did you push?"
+- Approval of a commit, which does not approve a push. Approval on one branch does not cover another branch or a later change.
+
+Permission is a direct request for that action. Examples: "commit this", "merge origin/dev", "push the branch", "open the PR". For anything remote, that request only counts after the user has had the local diff to review.
+
+## Authorship and attribution
+
+All commits must appear as authored by the user, not by Cursor or any AI assistant.
+
+- Do **not** override `user.name` or `user.email` for a commit.
+- Do **not** pass `--author`, `GIT_AUTHOR_*`, or `GIT_COMMITTER_*` values that credit Cursor or an AI tool.
+- Do **not** add `Co-authored-by`, `Signed-off-by`, or similar trailers that credit Cursor or an AI assistant.
+- Rely on the repository’s existing git identity configuration when running `git commit`.
+
+## Commit and PR message content
+
+- Do **not** mention Cursor (or that the change was made with AI assistance) anywhere in commit messages.
+- Apply the same rule to pull request titles and descriptions: no Cursor references, no “made with Cursor” or collaboration disclaimers.
+- Write commit and PR text as the user would: focused on the change and its purpose, in the project’s usual style.
+
+## If unsure
+
+Treat anything short of a direct request as not permission. Show the diff and the proposed commit message, branch, and remote action. Wait. Do not run the git write.

@@ -1,0 +1,27 @@
+---
+description: Coding-style preferences
+alwaysApply: true
+---
+
+# Coding-style preferences
+
+## No back ticks in code comments or docstrings
+
+Code comments must never contain back ticks of any kind, including single back ticks and double back ticks. This applies to both inline comments and docstrings. Use plain text to refer to code identifiers.
+
+```python
+# ❌ BAD
+# Returns the ``user_id`` from the request
+
+# ❌ BAD
+# Returns the `user_id` from the request
+
+# ✅ GOOD
+# Returns the user_id from the request
+
+
+def get_user(user_id):
+    """❌ BAD: Look up a user by `user_id`."""
+
+    """✅ GOOD: Look up a user by user_id."""
+```
